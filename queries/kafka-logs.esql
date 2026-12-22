@@ -1,0 +1,5 @@
+FROM logs-*
+| WHERE k8s.namespace.name == "kafka"
+| KEEP @timestamp, k8s.pod.name, k8s.node.name, body.text
+| SORT @timestamp DESC
+| LIMIT 100

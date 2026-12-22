@@ -1,0 +1,3 @@
+FROM logs-*
+| STATS lines = COUNT(*) BY k8s.node.name
+| SORT lines DESC

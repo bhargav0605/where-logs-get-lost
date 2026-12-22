@@ -1,0 +1,44 @@
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: otlp-logs
+  namespace: kafka
+  labels: {strimzi.io/cluster: o11y}
+spec:
+  topicName: otlp_logs
+  partitions: 3
+  replicas: 1
+  config:
+    retention.ms: 86400000      # 1 day
+    retention.bytes: 268435456  # 256 MB per partition
+    segment.bytes: 67108864     # 64 MB files
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: otlp-spans
+  namespace: kafka
+  labels: {strimzi.io/cluster: o11y}
+spec:
+  topicName: otlp_spans
+  partitions: 3
+  replicas: 1
+  config:
+    retention.ms: 86400000      # 1 day
+    retention.bytes: 268435456  # 256 MB per partition
+    segment.bytes: 67108864     # 64 MB files
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: otlp-metrics
+  namespace: kafka
+  labels: {strimzi.io/cluster: o11y}
+spec:
+  topicName: otlp_metrics
+  partitions: 3
+  replicas: 1
+  config:
+    retention.ms: 86400000      # 1 day
+    retention.bytes: 268435456  # 256 MB per partition
+    segment.bytes: 67108864     # 64 MB files
