@@ -1,0 +1,118 @@
+# kind-o11y-pipeline
+
+Phase 1: a log pipeline from pod log files to Kibana, across three simulated zones.
+
+`pod log files -> agent collectors -> Kafka -> gateway collectors -> Elasticsearch -> Kibana`
+
+| Folder | Runs on | What's in it |
+|---|---|---|
+| `cluster/` | aether | kind config with three zones, and the inotify limits |
+| `kafka/` | aether | One Kafka broker (Strimzi) and three topics |
+| `otel/` | aether | Agent collector (DaemonSet) and gateway collector (2 replicas) |
+| `macbook/` | MacBook | Elasticsearch and Kibana with Docker Compose |
+| `queries/` | Kibana | ES\|QL queries for Discover |
+
+Versions: Kubernetes 1.37.0, OpenTelemetry Collector Contrib 0.167.0, Elasticsearch and Kibana 9.6.0.
+
+Run every command from the root of this folder.
+
+## 0. Install the tools (aether, Arch Linux)
+
+```bash
+sudo pacman -S docker kubectl go
+sudo systemctl enable --now docker
+sudo usermod -aG docker $USER      # then log out and back in
+go install sigs.k8s.io/kind@latest
+export PATH="$PATH:$HOME/go/bin"   # add this to your shell profile too
+```
+
+## 1. Cluster (aether)
+
+```bash
+sudo cp cluster/99-kind.conf /etc/sysctl.d/99-kind.conf
+sudo sysctl --system
+
+kind create cluster --config cluster/kind-zones.yaml
+kubectl wait --for=condition=Ready nodes --all --timeout=120s
+kubectl get nodes -L topology.kubernetes.io/zone
+```
+
+## 2. Kafka (aether)
+
+```bash
+kubectl create namespace kafka
+kubectl create -f 'https://strimzi.io/install/latest?namespace=kafka' -n kafka
+kubectl -n kafka rollout status deploy/strimzi-cluster-operator --timeout=300s
+
+kubectl apply -f kafka/kafka.yaml
+kubectl -n kafka wait kafka/o11y --for=condition=Ready --timeout=300s
+
+kubectl apply -f kafka/topics.yaml
+kubectl -n kafka get kafkatopics
+```
+
+## 3. Agent collectors (aether)
+
+```bash
+kubectl apply -f otel/agent.yaml
+kubectl -n otel rollout status ds/agent --timeout=120s
+```
+
+Check that logs are reaching Kafka. The numbers are batches, not log lines:
+
+```bash
+kubectl -n kafka exec o11y-dual-0 -c kafka -- \
+  env KAFKA_HEAP_OPTS=-Xmx128m bin/kafka-get-offsets.sh \
+  --bootstrap-server localhost:9092 --topic 'otlp_.*'
+```
+
+## 4. Elasticsearch and Kibana (MacBook)
+
+```bash
+docker compose -f macbook/docker-compose.yaml up -d
+curl http://localhost:9200
+ipconfig getifaddr en0
+```
+
+Security is switched off, so only run this on a network you trust.
+
+## 5. Gateway collectors (aether)
+
+Put your MacBook's IP in `otel/gateway.yaml` first. Then check that a pod can reach it:
+
+```bash
+kubectl run nettest --restart=Never --image=curlimages/curl -- \
+  -sS -m 5 -w '\nHTTP %{http_code}\n' http://192.168.0.3:9200
+sleep 10
+kubectl logs nettest
+kubectl delete pod nettest
+```
+
+If you see `HTTP 200`:
+
+```bash
+kubectl apply -f otel/gateway.yaml
+kubectl -n otel rollout status deploy/gateway --timeout=120s
+kubectl -n otel get pods -o wide
+```
+
+## 6. Check the whole path (MacBook)
+
+```bash
+curl 'http://localhost:9200/logs-*/_count?pretty'
+```
+
+Then open http://localhost:5601, go to Discover, and paste a query from `queries/` into the ES|QL editor.
+
+## Clean up
+
+```bash
+kind delete cluster --name o11y                           # aether
+docker compose -f macbook/docker-compose.yaml down -v     # MacBook, also deletes the stored logs
+```
+
+## Known limits
+
+- One Kafka broker and one copy of each message, so losing `zone-c` (where the broker ran for me) stops Kafka.
+- Logs only. The spans and metrics topics exist but nothing writes to them yet.
+- Failure handling is configured but not tested yet.
