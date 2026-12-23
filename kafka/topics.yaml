@@ -7,7 +7,7 @@ metadata:
 spec:
   topicName: otlp_logs
   partitions: 3
-  replicas: 1
+  replicas: 3
   config:
     retention.ms: 86400000      # 1 day
     retention.bytes: 268435456  # 256 MB per partition
@@ -22,7 +22,7 @@ metadata:
 spec:
   topicName: otlp_spans
   partitions: 3
-  replicas: 1
+  replicas: 3
   config:
     retention.ms: 86400000      # 1 day
     retention.bytes: 268435456  # 256 MB per partition
@@ -37,7 +37,7 @@ metadata:
 spec:
   topicName: otlp_metrics
   partitions: 3
-  replicas: 1
+  replicas: 3
   config:
     retention.ms: 86400000      # 1 day
     retention.bytes: 268435456  # 256 MB per partition

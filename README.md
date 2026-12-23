@@ -7,7 +7,7 @@ Logs, traces and metrics from three simulated zones, through OpenTelemetry colle
 | Folder | Runs on | What's in it |
 |---|---|---|
 | `cluster/` | aether | kind config with three zones, and the inotify limits |
-| `kafka/` | aether | One Kafka broker (Strimzi) and three topics |
+| `kafka/` | aether | Three Kafka brokers (Strimzi), one per zone, and three topics |
 | `otel/` | aether | Agent collector (DaemonSet), gateway collector (2 replicas) and Kafka lag monitor |
 | `api/` | aether | Shop API in Go: order, payment and inventory, one per zone |
 | `prometheus/` | aether | Settings to add to `prometheus.yml` |
@@ -141,7 +141,7 @@ docker compose -f macbook/docker-compose.yaml down -v     # MacBook, also delete
 
 ## Known limits
 
-- One Kafka broker and one copy of each message, so losing `zone-c` (where the broker ran for me) stops Kafka.
+- Kafka keeps three copies of each message, but all three zones share one laptop and one disk.
 - Every trace is stored. There is no sampling yet.
 - Nothing has a password, so only run this on a network you trust.
 - Failure handling is configured but not tested yet.
