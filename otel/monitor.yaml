@@ -1,0 +1,51 @@
+# Reports Kafka lag from outside the gateways.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: monitor-config
+  namespace: otel
+data:
+  config.yaml: |
+    receivers:
+      kafka_metrics:
+        brokers: [o11y-kafka-bootstrap.kafka.svc:9092]
+        scrapers: [brokers, topics, consumers]
+        collection_interval: 15s
+    exporters:
+      otlp_http/prometheus:
+        # aether's IP. Find it with: ip -4 addr show
+        endpoint: http://192.168.0.5:9090/api/v1/otlp
+    service:
+      pipelines:
+        metrics:
+          receivers: [kafka_metrics]
+          exporters: [otlp_http/prometheus]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: monitor
+  namespace: otel
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: monitor}
+  template:
+    metadata:
+      labels: {app: monitor}
+    spec:
+      containers:
+        - name: otelcol
+          image: otel/opentelemetry-collector-contrib:0.167.0
+          args: [--config=/conf/config.yaml]
+          env:
+            - {name: GOMEMLIMIT, value: 150MiB}
+          resources:
+            requests: {memory: 64Mi, cpu: 25m}
+            limits: {memory: 200Mi}
+          volumeMounts:
+            - {name: conf, mountPath: /conf}
+      volumes:
+        - name: conf
+          configMap:
+            name: monitor-config

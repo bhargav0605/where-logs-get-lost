@@ -1,0 +1,9 @@
+# Add these two blocks to /etc/prometheus/prometheus.yml.
+# Prometheus must also start with --web.enable-otlp-receiver.
+otlp:
+  promote_resource_attributes: [service.name, service.namespace, cloud.availability_zone]
+
+storage:
+  tsdb:
+    # Same as the Kafka retention, so late metrics are still accepted.
+    out_of_order_time_window: 1d

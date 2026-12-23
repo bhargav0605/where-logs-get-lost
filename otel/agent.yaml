@@ -64,6 +64,21 @@ data:
         sending_queue:
           enabled: false
     service:
+      # Own metrics go straight to Prometheus, not through Kafka.
+      telemetry:
+        resource:
+          service.name: agent
+          service.namespace: otel
+          service.instance.id: ${env:POD_NAME}
+        metrics:
+          level: detailed
+          readers:
+            - periodic:
+                interval: 15000
+                exporter:
+                  otlp:
+                    protocol: http/protobuf
+                    endpoint: http://192.168.0.5:9090/api/v1/otlp/v1/metrics
       extensions: [file_storage]
       pipelines:
         logs:
@@ -98,6 +113,8 @@ spec:
           env:
             - name: NODE_NAME
               valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
             - {name: GOMEMLIMIT, value: 160MiB}
           resources:
             requests: {memory: 100Mi, cpu: 50m}

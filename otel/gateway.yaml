@@ -24,6 +24,22 @@ data:
           initial_interval: 1s
           max_interval: 30s
           max_elapsed_time: 0
+      # Prometheus reads metrics as its own group, so it never slows Elasticsearch.
+      kafka/prometheus:
+        brokers: [o11y-kafka-bootstrap.kafka.svc:9092]
+        group_id: gateway-prometheus
+        initial_offset: earliest
+        metrics:
+          topics: [otlp_metrics]
+        message_marking:
+          after: true
+          on_error: false
+          on_permanent_error: true
+        error_backoff:
+          enabled: true
+          initial_interval: 1s
+          max_interval: 30s
+          max_elapsed_time: 0
     exporters:
       elasticsearch:
         # Your MacBook's IP. Find it with: ipconfig getifaddr en0
@@ -35,7 +51,27 @@ data:
         endpoint: http://192.168.0.3:9200/_otlp
         sending_queue:
           enabled: false
+      otlp_http/prometheus:
+        # aether's IP. Find it with: ip -4 addr show
+        endpoint: http://192.168.0.5:9090/api/v1/otlp
+        sending_queue:
+          enabled: false
     service:
+      # Own metrics go straight to Prometheus, not through Kafka.
+      telemetry:
+        resource:
+          service.name: gateway
+          service.namespace: otel
+          service.instance.id: ${env:POD_NAME}
+        metrics:
+          level: detailed
+          readers:
+            - periodic:
+                interval: 15000
+                exporter:
+                  otlp:
+                    protocol: http/protobuf
+                    endpoint: http://192.168.0.5:9090/api/v1/otlp/v1/metrics
       pipelines:
         logs:
           receivers: [kafka]
@@ -46,6 +82,9 @@ data:
         metrics:
           receivers: [kafka]
           exporters: [otlp_http/metrics]
+        metrics/prometheus:
+          receivers: [kafka/prometheus]
+          exporters: [otlp_http/prometheus]
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -71,6 +110,8 @@ spec:
           image: otel/opentelemetry-collector-contrib:0.167.0
           args: [--config=/conf/config.yaml]
           env:
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
             - {name: GOMEMLIMIT, value: 200MiB}
           resources:
             requests: {memory: 128Mi, cpu: 50m}

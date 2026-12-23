@@ -1,0 +1,883 @@
+{
+  "title": "Shop: where logs get lost",
+  "description": "Orders, failures, response times, metrics and log-loss checks for the order, payment and inventory services.",
+  "time_range": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "title": "At a glance",
+      "collapsed": false,
+      "grid": {
+        "y": 0
+      },
+      "panels": [
+        {
+          "type": "vis",
+          "id": "orders",
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 5
+          },
+          "config": {
+            "type": "metric",
+            "data_source": {
+              "type": "esql",
+              "query": "FROM traces-* | WHERE @timestamp <= ?_tend AND @timestamp > ?_tstart AND kind == \"Server\" AND service.name == \"order\" | STATS `Orders` = COUNT()"
+            },
+            "metrics": [
+              {
+                "type": "primary",
+                "column": "Orders",
+                "background_chart": {
+                  "type": "trend"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "vis",
+          "id": "failed",
+          "grid": {
+            "x": 12,
+            "y": 0,
+            "w": 12,
+            "h": 5
+          },
+          "config": {
+            "type": "metric",
+            "data_source": {
+              "type": "esql",
+              "query": "FROM traces-* | WHERE @timestamp <= ?_tend AND @timestamp > ?_tstart AND kind == \"Server\" AND service.name == \"order\" | STATS `Failed orders` = 100.0 * COUNT(CASE(attributes.http.response.status_code >= 500, 1, null)) / COUNT()"
+            },
+            "metrics": [
+              {
+                "type": "primary",
+                "column": "Failed orders",
+                "format": {
+                  "type": "number",
+                  "decimals": 1,
+                  "suffix": "%"
+                },
+                "apply_color_to": "value",
+                "color": {
+                  "type": "dynamic",
+                  "range": "absolute",
+                  "steps": [
+                    {
+                      "gte": 0,
+                      "lt": 5,
+                      "color": "#24c292"
+                    },
+                    {
+                      "gte": 5,
+                      "lt": 10,
+                      "color": "#fcd883"
+                    },
+                    {
+                      "gte": 10,
+                      "lte": 100,
+                      "color": "#f6726a"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "vis",
+          "id": "p95",
+          "grid": {
+            "x": 24,
+            "y": 0,
+            "w": 12,
+            "h": 5
+          },
+          "config": {
+            "type": "metric",
+            "data_source": {
+              "type": "esql",
+              "query": "FROM traces-* | WHERE @timestamp <= ?_tend AND @timestamp > ?_tstart AND kind == \"Server\" AND service.name == \"order\" | STATS p = PERCENTILE(duration, 95) | EVAL `95% of orders finish within` = p / 1000000.0 | KEEP `95% of orders finish within`"
+            },
+            "metrics": [
+              {
+                "type": "primary",
+                "column": "95% of orders finish within",
+                "format": {
+                  "type": "number",
+                  "decimals": 0,
+                  "suffix": " ms"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "vis",
+          "id": "lost",
+          "grid": {
+            "x": 36,
+            "y": 0,
+            "w": 12,
+            "h": 5
+          },
+          "config": {
+            "type": "metric",
+            "data_source": {
+              "type": "esql",
+              "query": "FROM logs-* | WHERE @timestamp <= ?_tend AND @timestamp > ?_tstart AND k8s.namespace.name == \"shop\" AND attributes.seq IS NOT NULL | STATS copies = COUNT(*) BY service.name, attributes.run_id, attributes.seq | STATS Lines = SUM(copies), uniq = COUNT(*), lo = MIN(attributes.seq), hi = MAX(attributes.seq) BY service.name, attributes.run_id | EVAL Lost = TO_LONG(hi - lo + 1) - uniq, Duplicates = Lines - uniq | STATS `Log lines lost` = SUM(Lost)"
+            },
+            "metrics": [
+              {
+                "type": "primary",
+                "column": "Log lines lost",
+                "apply_color_to": "value",
+                "color": {
+                  "type": "dynamic",
+                  "range": "absolute",
+                  "steps": [
+                    {
+                      "gte": 0,
+                      "lt": 1,
+                      "color": "#24c292"
+                    },
+                    {
+                      "gte": 1,
+                      "color": "#f6726a"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "title": "Traces: requests and failures",
+      "collapsed": false,
+      "grid": {
+        "y": 1
+      },
+      "panels": [
+        {
+          "type": "vis",
+          "id": "orders-time",
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 24,
+            "h": 10
+          },
+          "config": {
+            "type": "xy",
+            "title": "Orders over time",
+            "axis": {
+              "x": {
+                "title": {
+                  "visible": false
+                },
+                "scale": "temporal",
+                "domain": {
+                  "type": "fit",
+                  "rounding": false
+                }
+              },
+              "y": {
+                "title": {
+                  "visible": false
+                }
+              }
+            },
+            "legend": {
+              "position": "bottom",
+              "visibility": "visible",
+              "layout": {
+                "type": "list"
+              }
+            },
+            "layers": [
+              {
+                "type": "bar_stacked",
+                "data_source": {
+                  "type": "esql",
+                  "query": "FROM traces-* | WHERE @timestamp <= ?_tend AND @timestamp > ?_tstart AND kind == \"Server\" AND service.name == \"order\" | EVAL Result = CASE(attributes.http.response.status_code >= 500, \"failed\", \"ok\") | STATS `Orders` = COUNT() BY BUCKET(@timestamp, 75, ?_tstart, ?_tend), Result"
+                },
+                "x": {
+                  "column": "BUCKET(@timestamp, 75, ?_tstart, ?_tend)",
+                  "label": "Time"
+                },
+                "y": [
+                  {
+                    "column": "Orders"
+                  }
+                ],
+                "breakdown_by": {
+                  "column": "Result",
+                  "color": {
+                    "mode": "categorical",
+                    "palette": "default",
+                    "mapping": [
+                      {
+                        "values": [
+                          "ok"
+                        ],
+                        "color": {
+                          "type": "color_code",
+                          "value": "#16C5C0"
+                        }
+                      },
+                      {
+                        "values": [
+                          "failed"
+                        ],
+                        "color": {
+                          "type": "color_code",
+                          "value": "#F6726A"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "vis",
+          "id": "p95-time",
+          "grid": {
+            "x": 24,
+            "y": 0,
+            "w": 24,
+            "h": 10
+          },
+          "config": {
+            "type": "xy",
+            "title": "Response time by service (95th percentile)",
+            "axis": {
+              "x": {
+                "title": {
+                  "visible": false
+                },
+                "scale": "temporal",
+                "domain": {
+                  "type": "fit",
+                  "rounding": false
+                }
+              },
+              "y": {
+                "title": {
+                  "visible": false
+                }
+              }
+            },
+            "legend": {
+              "position": "bottom",
+              "visibility": "visible",
+              "layout": {
+                "type": "list"
+              }
+            },
+            "layers": [
+              {
+                "type": "line",
+                "data_source": {
+                  "type": "esql",
+                  "query": "FROM traces-* | WHERE @timestamp <= ?_tend AND @timestamp > ?_tstart AND kind == \"Server\" | EVAL took = duration / 1000000.0 | STATS `Response time` = PERCENTILE(took, 95) BY BUCKET(@timestamp, 75, ?_tstart, ?_tend), service.name"
+                },
+                "x": {
+                  "column": "BUCKET(@timestamp, 75, ?_tstart, ?_tend)",
+                  "label": "Time"
+                },
+                "y": [
+                  {
+                    "column": "Response time",
+                    "format": {
+                      "type": "number",
+                      "decimals": 0,
+                      "suffix": " ms"
+                    }
+                  }
+                ],
+                "breakdown_by": {
+                  "column": "service.name",
+                  "color": {
+                    "mode": "categorical",
+                    "palette": "elastic_line_optimized",
+                    "mapping": [
+                      {
+                        "values": [
+                          "order"
+                        ],
+                        "color": {
+                          "type": "color_code",
+                          "value": "#16C5C0"
+                        }
+                      },
+                      {
+                        "values": [
+                          "payment"
+                        ],
+                        "color": {
+                          "type": "color_code",
+                          "value": "#61A2FF"
+                        }
+                      },
+                      {
+                        "values": [
+                          "inventory"
+                        ],
+                        "color": {
+                          "type": "color_code",
+                          "value": "#EE72A6"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "vis",
+          "id": "causes",
+          "grid": {
+            "x": 0,
+            "y": 10,
+            "w": 24,
+            "h": 10
+          },
+          "config": {
+            "type": "xy",
+            "title": "Where failures really started",
+            "axis": {
+              "x": {
+                "title": {
+                  "visible": false
+                }
+              },
+              "y": {
+                "title": {
+                  "visible": false
+                }
+              }
+            },
+            "legend": {
+              "position": "bottom",
+              "visibility": "visible",
+              "layout": {
+                "type": "list"
+              }
+            },
+            "layers": [
+              {
+                "type": "bar_horizontal_stacked",
+                "data_source": {
+                  "type": "esql",
+                  "query": "FROM logs-* | WHERE @timestamp <= ?_tend AND @timestamp > ?_tstart AND k8s.namespace.name == \"shop\" AND attributes.seq IS NOT NULL AND severity_text == \"ERROR\" | EVAL Cause = CASE(attributes.error == \"simulated failure\", \"simulated failure\", attributes.error LIKE \"*connection refused*\", \"service not ready\", attributes.error LIKE \"*deadline exceeded*\", \"timeout waiting for next service\", null) | WHERE Cause IS NOT NULL | STATS `Failures` = COUNT() BY service.name, Cause"
+                },
+                "x": {
+                  "column": "service.name"
+                },
+                "y": [
+                  {
+                    "column": "Failures"
+                  }
+                ],
+                "breakdown_by": {
+                  "column": "Cause"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "vis",
+          "id": "speed",
+          "grid": {
+            "x": 24,
+            "y": 10,
+            "w": 24,
+            "h": 10
+          },
+          "config": {
+            "type": "data_table",
+            "title": "Response time by service",
+            "data_source": {
+              "type": "esql",
+              "query": "FROM traces-* | WHERE @timestamp <= ?_tend AND @timestamp > ?_tstart AND kind == \"Server\" | EVAL took = duration / 1000000.0 | STATS `Requests` = COUNT(), `Typical` = PERCENTILE(took, 50), `Slowest 5%` = PERCENTILE(took, 95), `Slowest 1%` = PERCENTILE(took, 99) BY service.name | SORT `Requests` DESC"
+            },
+            "rows": [
+              {
+                "column": "service.name"
+              }
+            ],
+            "metrics": [
+              {
+                "column": "Requests"
+              },
+              {
+                "column": "Typical",
+                "format": {
+                  "type": "number",
+                  "decimals": 0,
+                  "suffix": " ms"
+                }
+              },
+              {
+                "column": "Slowest 5%",
+                "format": {
+                  "type": "number",
+                  "decimals": 0,
+                  "suffix": " ms"
+                }
+              },
+              {
+                "column": "Slowest 1%",
+                "format": {
+                  "type": "number",
+                  "decimals": 0,
+                  "suffix": " ms"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "title": "Metrics: from the OpenTelemetry SDK",
+      "collapsed": false,
+      "grid": {
+        "y": 2
+      },
+      "panels": [
+        {
+          "type": "vis",
+          "id": "metric-avg",
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 24,
+            "h": 10
+          },
+          "config": {
+            "type": "xy",
+            "title": "Average response time since each service started",
+            "axis": {
+              "x": {
+                "title": {
+                  "visible": false
+                },
+                "scale": "temporal",
+                "domain": {
+                  "type": "fit",
+                  "rounding": false
+                }
+              },
+              "y": {
+                "title": {
+                  "visible": false
+                }
+              }
+            },
+            "legend": {
+              "position": "bottom",
+              "visibility": "visible",
+              "layout": {
+                "type": "list"
+              }
+            },
+            "layers": [
+              {
+                "type": "line",
+                "data_source": {
+                  "type": "esql",
+                  "query": "FROM metrics-* | WHERE @timestamp <= ?_tend AND @timestamp > ?_tstart AND metrics.http.server.request.duration IS NOT NULL | STATS a = AVG(metrics.http.server.request.duration) BY BUCKET(@timestamp, 75, ?_tstart, ?_tend), service.name | EVAL `Average` = a * 1000 | DROP a"
+                },
+                "x": {
+                  "column": "BUCKET(@timestamp, 75, ?_tstart, ?_tend)",
+                  "label": "Time"
+                },
+                "y": [
+                  {
+                    "column": "Average",
+                    "format": {
+                      "type": "number",
+                      "decimals": 0,
+                      "suffix": " ms"
+                    }
+                  }
+                ],
+                "breakdown_by": {
+                  "column": "service.name",
+                  "color": {
+                    "mode": "categorical",
+                    "palette": "elastic_line_optimized",
+                    "mapping": [
+                      {
+                        "values": [
+                          "order"
+                        ],
+                        "color": {
+                          "type": "color_code",
+                          "value": "#16C5C0"
+                        }
+                      },
+                      {
+                        "values": [
+                          "payment"
+                        ],
+                        "color": {
+                          "type": "color_code",
+                          "value": "#61A2FF"
+                        }
+                      },
+                      {
+                        "values": [
+                          "inventory"
+                        ],
+                        "color": {
+                          "type": "color_code",
+                          "value": "#EE72A6"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "vis",
+          "id": "metric-count",
+          "grid": {
+            "x": 24,
+            "y": 0,
+            "w": 24,
+            "h": 10
+          },
+          "config": {
+            "type": "data_table",
+            "title": "Requests counted by metrics, by status code",
+            "data_source": {
+              "type": "esql",
+              "query": "TS metrics-* | WHERE @timestamp <= ?_tend AND @timestamp > ?_tstart AND metrics.http.server.request.duration IS NOT NULL | STATS `Requests` = COUNT(LAST_OVER_TIME(metrics.http.server.request.duration)), avg_s = AVG(LAST_OVER_TIME(metrics.http.server.request.duration)) BY service.name, attributes.http.response.status_code | EVAL `Average time` = avg_s * 1000, `Status code` = TO_STRING(attributes.http.response.status_code) | KEEP service.name, `Status code`, `Requests`, `Average time` | SORT service.name, `Status code`"
+            },
+            "rows": [
+              {
+                "column": "service.name"
+              },
+              {
+                "column": "Status code"
+              }
+            ],
+            "metrics": [
+              {
+                "column": "Requests"
+              },
+              {
+                "column": "Average time",
+                "format": {
+                  "type": "number",
+                  "decimals": 0,
+                  "suffix": " ms"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "title": "Logs: volume and loss",
+      "collapsed": false,
+      "grid": {
+        "y": 3
+      },
+      "panels": [
+        {
+          "type": "vis",
+          "id": "levels",
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 24,
+            "h": 10
+          },
+          "config": {
+            "type": "xy",
+            "title": "API log lines by level",
+            "axis": {
+              "x": {
+                "title": {
+                  "visible": false
+                },
+                "scale": "temporal",
+                "domain": {
+                  "type": "fit",
+                  "rounding": false
+                }
+              },
+              "y": {
+                "title": {
+                  "visible": false
+                }
+              }
+            },
+            "legend": {
+              "position": "bottom",
+              "visibility": "visible",
+              "layout": {
+                "type": "list"
+              }
+            },
+            "layers": [
+              {
+                "type": "bar_stacked",
+                "data_source": {
+                  "type": "esql",
+                  "query": "FROM logs-* | WHERE @timestamp <= ?_tend AND @timestamp > ?_tstart AND k8s.namespace.name == \"shop\" AND attributes.seq IS NOT NULL | STATS `Lines` = COUNT() BY BUCKET(@timestamp, 75, ?_tstart, ?_tend), severity_text"
+                },
+                "x": {
+                  "column": "BUCKET(@timestamp, 75, ?_tstart, ?_tend)",
+                  "label": "Time"
+                },
+                "y": [
+                  {
+                    "column": "Lines"
+                  }
+                ],
+                "breakdown_by": {
+                  "column": "severity_text",
+                  "color": {
+                    "mode": "categorical",
+                    "palette": "default",
+                    "mapping": [
+                      {
+                        "values": [
+                          "DEBUG"
+                        ],
+                        "color": {
+                          "type": "color_code",
+                          "value": "#BFDBFF"
+                        }
+                      },
+                      {
+                        "values": [
+                          "INFO"
+                        ],
+                        "color": {
+                          "type": "color_code",
+                          "value": "#61A2FF"
+                        }
+                      },
+                      {
+                        "values": [
+                          "WARN"
+                        ],
+                        "color": {
+                          "type": "color_code",
+                          "value": "#FCD883"
+                        }
+                      },
+                      {
+                        "values": [
+                          "ERROR"
+                        ],
+                        "color": {
+                          "type": "color_code",
+                          "value": "#EE4C48"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "vis",
+          "id": "volume",
+          "grid": {
+            "x": 24,
+            "y": 0,
+            "w": 24,
+            "h": 10
+          },
+          "config": {
+            "type": "xy",
+            "title": "Who writes the most logs",
+            "axis": {
+              "x": {
+                "title": {
+                  "visible": false
+                }
+              },
+              "y": {
+                "title": {
+                  "visible": false
+                }
+              }
+            },
+            "legend": {
+              "position": "bottom",
+              "visibility": "hidden",
+              "layout": {
+                "type": "list"
+              }
+            },
+            "layers": [
+              {
+                "type": "bar_horizontal",
+                "data_source": {
+                  "type": "esql",
+                  "query": "FROM logs-* | WHERE @timestamp <= ?_tend AND @timestamp > ?_tstart AND k8s.container.name IS NOT NULL | STATS `Lines` = COUNT() BY k8s.container.name | SORT `Lines` DESC | LIMIT 8"
+                },
+                "x": {
+                  "column": "k8s.container.name"
+                },
+                "y": [
+                  {
+                    "column": "Lines"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "vis",
+          "id": "loss",
+          "grid": {
+            "x": 0,
+            "y": 10,
+            "w": 48,
+            "h": 8
+          },
+          "config": {
+            "type": "data_table",
+            "title": "Loss check: every line is numbered, so gaps and repeats show up here",
+            "data_source": {
+              "type": "esql",
+              "query": "FROM logs-* | WHERE @timestamp <= ?_tend AND @timestamp > ?_tstart AND k8s.namespace.name == \"shop\" AND attributes.seq IS NOT NULL | STATS copies = COUNT(*) BY service.name, attributes.run_id, attributes.seq | STATS Lines = SUM(copies), uniq = COUNT(*), lo = MIN(attributes.seq), hi = MAX(attributes.seq) BY service.name, attributes.run_id | EVAL Lost = TO_LONG(hi - lo + 1) - uniq, Duplicates = Lines - uniq | EVAL `First number` = TO_LONG(lo), `Last number` = TO_LONG(hi) | KEEP service.name, attributes.run_id, `First number`, `Last number`, Lines, Lost, Duplicates | SORT service.name"
+            },
+            "rows": [
+              {
+                "column": "service.name"
+              },
+              {
+                "column": "attributes.run_id"
+              }
+            ],
+            "metrics": [
+              {
+                "column": "First number"
+              },
+              {
+                "column": "Last number"
+              },
+              {
+                "column": "Lines"
+              },
+              {
+                "column": "Lost"
+              },
+              {
+                "column": "Duplicates"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "title": "Investigate: copy a trace ID into Discover",
+      "collapsed": false,
+      "grid": {
+        "y": 4
+      },
+      "panels": [
+        {
+          "type": "vis",
+          "id": "failures",
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 24,
+            "h": 12
+          },
+          "config": {
+            "type": "data_table",
+            "title": "Latest failures and where they started",
+            "data_source": {
+              "type": "esql",
+              "query": "FROM logs-* | WHERE @timestamp <= ?_tend AND @timestamp > ?_tstart AND k8s.namespace.name == \"shop\" AND attributes.seq IS NOT NULL AND severity_text == \"ERROR\" | EVAL Cause = CASE(attributes.error == \"simulated failure\", \"simulated failure\", attributes.error LIKE \"*connection refused*\", \"service not ready\", attributes.error LIKE \"*deadline exceeded*\", \"timeout waiting for next service\", null) | WHERE Cause IS NOT NULL | STATS Time = MAX(@timestamp) BY trace_id, service.name, Cause | SORT Time DESC | LIMIT 50"
+            },
+            "rows": [
+              {
+                "column": "trace_id"
+              },
+              {
+                "column": "service.name"
+              },
+              {
+                "column": "Cause"
+              }
+            ],
+            "metrics": [
+              {
+                "column": "Time"
+              }
+            ]
+          }
+        },
+        {
+          "type": "vis",
+          "id": "slowest",
+          "grid": {
+            "x": 24,
+            "y": 0,
+            "w": 24,
+            "h": 12
+          },
+          "config": {
+            "type": "data_table",
+            "title": "Slowest orders",
+            "data_source": {
+              "type": "esql",
+              "query": "FROM traces-* | WHERE @timestamp <= ?_tend AND @timestamp > ?_tstart AND kind == \"Server\" AND service.name == \"order\" | EVAL Took = duration / 1000000.0, `Status code` = TO_STRING(attributes.http.response.status_code) | STATS `Took` = MAX(Took) BY trace_id, `Status code` | SORT `Took` DESC | LIMIT 50"
+            },
+            "rows": [
+              {
+                "column": "trace_id"
+              },
+              {
+                "column": "Status code"
+              }
+            ],
+            "metrics": [
+              {
+                "column": "Took",
+                "format": {
+                  "type": "number",
+                  "decimals": 0,
+                  "suffix": " ms"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

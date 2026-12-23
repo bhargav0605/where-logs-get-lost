@@ -104,6 +104,21 @@ curl 'http://localhost:9200/logs-*/_count?pretty'
 
 Then open http://localhost:5601, go to Discover, and paste a query from `queries/` into the ES|QL editor.
 
+## 7. Prometheus and Grafana (aether)
+
+Prometheus 3 runs on aether itself, outside the cluster.
+
+1. Add `--web.enable-otlp-receiver` to `PROMETHEUS_ARGS` in `/etc/conf.d/prometheus`.
+2. Add the blocks from `prometheus/add-to-prometheus.yml` to `/etc/prometheus/prometheus.yml`.
+3. Put aether's IP in the three files in `otel/`, then:
+
+```bash
+sudo promtool check config /etc/prometheus/prometheus.yml && sudo systemctl restart prometheus
+kubectl apply -f otel/
+```
+
+In Grafana, import `grafana/shop-and-pipeline.json`.
+
 ## Clean up
 
 ```bash
