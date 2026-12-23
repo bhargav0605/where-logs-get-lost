@@ -1,14 +1,18 @@
-# kind-o11y-pipeline
+# where-logs-get-lost
 
-Phase 1: a log pipeline from pod log files to Kibana, across three simulated zones.
+Logs, traces and metrics from three simulated zones, through OpenTelemetry collectors and Kafka, into Elasticsearch and Prometheus.
 
-`pod log files -> agent collectors -> Kafka -> gateway collectors -> Elasticsearch -> Kibana`
+`shop API and pod log files -> agent collectors -> Kafka -> gateway collectors -> Elasticsearch and Prometheus`
 
 | Folder | Runs on | What's in it |
 |---|---|---|
 | `cluster/` | aether | kind config with three zones, and the inotify limits |
 | `kafka/` | aether | One Kafka broker (Strimzi) and three topics |
-| `otel/` | aether | Agent collector (DaemonSet) and gateway collector (2 replicas) |
+| `otel/` | aether | Agent collector (DaemonSet), gateway collector (2 replicas) and Kafka lag monitor |
+| `api/` | aether | Shop API in Go: order, payment and inventory, one per zone |
+| `prometheus/` | aether | Settings to add to `prometheus.yml` |
+| `grafana/` | Grafana | Shop and pipeline dashboard |
+| `kibana/` | Kibana | Shop dashboard |
 | `macbook/` | MacBook | Elasticsearch and Kibana with Docker Compose |
 | `queries/` | Kibana | ES\|QL queries for Discover |
 
@@ -104,7 +108,16 @@ curl 'http://localhost:9200/logs-*/_count?pretty'
 
 Then open http://localhost:5601, go to Discover, and paste a query from `queries/` into the ES|QL editor.
 
-## 7. Prometheus and Grafana (aether)
+## 7. Shop API (aether)
+
+```bash
+cd api
+make load deploy
+kubectl -n shop get pods -o wide
+cd ..
+```
+
+## 8. Prometheus and Grafana (aether)
 
 Prometheus 3 runs on aether itself, outside the cluster.
 
@@ -129,5 +142,6 @@ docker compose -f macbook/docker-compose.yaml down -v     # MacBook, also delete
 ## Known limits
 
 - One Kafka broker and one copy of each message, so losing `zone-c` (where the broker ran for me) stops Kafka.
-- Logs only. The spans and metrics topics exist but nothing writes to them yet.
+- Every trace is stored. There is no sampling yet.
+- Nothing has a password, so only run this on a network you trust.
 - Failure handling is configured but not tested yet.
