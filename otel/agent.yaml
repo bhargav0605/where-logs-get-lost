@@ -64,6 +64,9 @@ data:
         metrics:
           topic: otlp_metrics
         partition_traces_by_id: true
+        producer:
+          # Wait for every up-to-date copy. Also stops retries from creating duplicates.
+          required_acks: all
         sending_queue:
           enabled: false
     service:
