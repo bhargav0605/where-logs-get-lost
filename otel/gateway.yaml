@@ -12,6 +12,10 @@ data:
         initial_offset: earliest
         logs:
           topics: [otlp_logs]
+        traces:
+          topics: [otlp_spans]
+        metrics:
+          topics: [otlp_metrics]
         message_marking:
           after: true
           on_error: false
@@ -26,11 +30,22 @@ data:
         endpoint: http://192.168.0.3:9200
         sending_queue:
           enabled: false
+      # Metrics use Elasticsearch's OTLP endpoint
+      otlp_http/metrics:
+        endpoint: http://192.168.0.3:9200/_otlp
+        sending_queue:
+          enabled: false
     service:
       pipelines:
         logs:
           receivers: [kafka]
           exporters: [elasticsearch]
+        traces:
+          receivers: [kafka]
+          exporters: [elasticsearch]
+        metrics:
+          receivers: [kafka]
+          exporters: [otlp_http/metrics]
 ---
 apiVersion: apps/v1
 kind: Deployment

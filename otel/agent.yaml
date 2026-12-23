@@ -14,6 +14,10 @@ data:
       file_storage:
         directory: /var/lib/otelcol
     receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
       file_log:
         include: [/var/log/pods/*/*/*.log]
         exclude: [/var/log/pods/otel_*/*/*.log]
@@ -27,11 +31,36 @@ data:
           k8s.node.name: ${env:NODE_NAME}
         operators:
           - type: container
+          # Parse the shop API's JSON logs
+          - type: json_parser
+            if: 'resource["k8s.namespace.name"] == "shop" and body matches "^{"'
+            on_error: send_quiet
+            severity:
+              parse_from: attributes.level
+          - type: trace_parser
+            if: 'attributes.trace_id != nil'
+            trace_id:
+              parse_from: attributes.trace_id
+            span_id:
+              parse_from: attributes.span_id
+          - type: move
+            if: 'attributes.service != nil'
+            from: attributes.service
+            to: resource["service.name"]
+          - type: move
+            if: 'attributes.msg != nil'
+            from: attributes.msg
+            to: body
     exporters:
       kafka:
         brokers: [o11y-kafka-bootstrap.kafka.svc:9092]
         logs:
           topic: otlp_logs
+        traces:
+          topic: otlp_spans
+        metrics:
+          topic: otlp_metrics
+        partition_traces_by_id: true
         sending_queue:
           enabled: false
     service:
@@ -39,6 +68,12 @@ data:
       pipelines:
         logs:
           receivers: [file_log]
+          exporters: [kafka]
+        traces:
+          receivers: [otlp]
+          exporters: [kafka]
+        metrics:
+          receivers: [otlp]
           exporters: [kafka]
 ---
 apiVersion: apps/v1
@@ -57,6 +92,8 @@ spec:
         - name: otelcol
           image: otel/opentelemetry-collector-contrib:0.167.0
           args: [--config=/conf/config.yaml]
+          ports:
+            - {name: otlp, containerPort: 4317, hostPort: 4317}
           securityContext: {runAsUser: 0}
           env:
             - name: NODE_NAME

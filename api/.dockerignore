@@ -1,0 +1,5 @@
+bin/
+k8s/
+*_test.go
+README.md
+Makefile
