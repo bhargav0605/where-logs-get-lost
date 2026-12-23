@@ -31,6 +31,9 @@ data:
           k8s.node.name: ${env:NODE_NAME}
         operators:
           - type: container
+          # Drop kindnet's info lines, keep its warnings and errors
+          - type: filter
+            expr: 'resource["k8s.container.name"] == "kindnet-cni" and body matches "^I[0-9]{4} "'
           # Parse the shop API's JSON logs
           - type: json_parser
             if: 'resource["k8s.namespace.name"] == "shop" and body matches "^{"'
